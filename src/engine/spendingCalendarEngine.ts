@@ -1,4 +1,5 @@
 import type { Transaction, CardInstallment, CardPurchase, Category } from "@/types/financial";
+import { transactionEvents } from "./scheduledTransactions";
 import { SEED_INVOICE_PAYMENT_CATEGORY_ID } from "@/types/financial";
 
 export type SpendingCalendarMode = "competence" | "payment";
@@ -137,7 +138,7 @@ export function buildDailySpendingMap(
       });
     }
   } else {
-    for (const t of transactions) {
+    for (const t of transactionEvents(transactions)) {
       if (t.status !== "paid") continue;
       if (t.type === "expense") {
         if (t.categoryId === SEED_INVOICE_PAYMENT_CATEGORY_ID) continue;

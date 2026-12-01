@@ -1,5 +1,6 @@
 import type { AppState } from "@/context/AppContext";
 import { getSpentByCategory } from "@/engine/budgetEngine";
+import { remainingScheduledAmount } from "@/engine/scheduledTransactions";
 import { currentMonth, today } from "@/engine/financialEngine";
 import { getCardInvoices } from "@/engine/invoiceEngine";
 import { getInvoiceOwnershipForMonth } from "@/engine/invoiceOwnership";
@@ -42,7 +43,7 @@ export function buildFinanceAlerts(
     if (tx.categoryId === SEED_INVOICE_PAYMENT_CATEGORY_ID) continue;
     if (tx.status === "paid") continue;
 
-    const amount = `R$ ${fmt(tx.amount)}`;
+    const amount = `R$ ${fmt(remainingScheduledAmount(tx))}`;
     const label = tx.description.trim() || "Lançamento";
 
     if (prefs.overdue && tx.paymentDate < tdy) {

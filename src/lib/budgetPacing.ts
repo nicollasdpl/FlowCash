@@ -1,6 +1,7 @@
 import type { Account, Budget, CardInstallment, CardPurchase, CreditCard, Transaction } from "@/types/financial";
 import { SEED_INVOICE_PAYMENT_CATEGORY_ID } from "@/types/financial";
 import { getCompetenceMonth, getInvoiceDates, hasInvoicePaymentForDue } from "@/engine/invoiceEngine";
+import { isScheduledExpense } from "@/engine/scheduledTransactions";
 
 export interface WeekBounds { semanaInicio: string; semanaFim: string; diasNaSemana: number }
 export interface WeekSpend {
@@ -96,7 +97,7 @@ export function collectWeekVariableSpend(input: {
   for (const tx of transactions) {
     // Transaction não possui purchaseDate; competenceDate é a aproximação da data da compra.
     if (tx.type !== "expense" || tx.status !== "paid" || tx.paymentDate > throughDate ||
-        tx.isRecurring || tx.recurringRuleId || tx.origin === "recurring" || tx.origin === "invoice" ||
+        isScheduledExpense(tx) ||
         tx.categoryId === SEED_INVOICE_PAYMENT_CATEGORY_ID ||
         !spendableAccountIds.has(tx.accountId) || !inWeek(tx.competenceDate)) continue;
     gastoContaRefletido += tx.amount;

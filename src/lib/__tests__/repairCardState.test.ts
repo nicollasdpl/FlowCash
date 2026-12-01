@@ -13,7 +13,8 @@ const card: CreditCard = {
   dueDay: 5,
   paymentAccountId: "acc1",
   active: true,
-  createdAt: "2026-01-01",
+  lastDigits: "1234",
+  color: "",
 };
 
 const purchase: CardPurchase = {
@@ -97,7 +98,9 @@ describe("repairCardState", () => {
       type: "checking" as const,
       initialBalance: 2300,
       active: true,
-      createdAt: "2026-01-01",
+      initialDate: "2026-01-01",
+      color: "",
+      icon: "",
     };
     const installments = [inst(2, "2026-06", 206.77, false)];
     const transactions: Transaction[] = [
@@ -166,7 +169,9 @@ describe("repairCardState", () => {
       type: "checking" as const,
       initialBalance: 173.9,
       active: true,
-      createdAt: "2026-01-01",
+      initialDate: "2026-01-01",
+      color: "",
+      icon: "",
     };
     expect(getProjectedBalance(account, [], "2026-09-30", [nubank], [leftover, later])).toBe(173.9);
   });

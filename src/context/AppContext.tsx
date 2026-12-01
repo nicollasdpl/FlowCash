@@ -25,6 +25,8 @@ import {
 import { generateInstallments, generateSubscriptionInstallment, getCompetenceMonth } from "@/engine/invoiceEngine";
 import { addMonths } from "@/engine/financialEngine";
 import { repairCardState } from "@/lib/repairCardState";
+import { payScheduledTransaction, repairScheduledTransactions, reverseScheduledPayment, updateScheduledTransaction } from "@/engine/scheduledTransactions";
+import type { TransactionPayment } from "@/types/financial";
 import { DEFAULT_NOTIFICATION_PREFS } from "@/lib/notifications/types";
 import { isDestructiveOverwrite, isEmptyAppState } from "@/lib/syncGuards";
 
@@ -62,6 +64,8 @@ type Action =
   | { type: "DEL_ACCOUNT"; payload: string }
   | { type: "ADD_TX"; payload: Transaction }
   | { type: "UPD_TX"; payload: Transaction }
+  | { type: "PAY_TX"; payload: { transactionId: string; payment: TransactionPayment; partial?: boolean } }
+  | { type: "REVERSE_TX_PAYMENT"; payload: { transactionId: string; paymentId: string; reversedAt: string } }
   | { type: "DEL_TX"; payload: string }
   | { type: "ADD_CARD"; payload: CreditCard }
   | { type: "UPD_CARD"; payload: CreditCard }
@@ -184,6 +188,7 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...seed,
         ...action.payload,
+        transactions: repairScheduledTransactions(action.payload.transactions ?? []),
         categories,
         merchantCategoryCache: action.payload.merchantCategoryCache ?? {},
         notificationPrefs: {
@@ -208,15 +213,22 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, accounts: state.accounts.filter(a => a.id !== action.payload) };
 
     case "BULK_ADD_TX":
-      return { ...state, transactions: [...action.payload, ...state.transactions] };
+      return { ...state, transactions: [...repairScheduledTransactions(action.payload), ...state.transactions] };
 
     case "ADD_INSTALLMENTS":
       return { ...state, installments: [...state.installments, ...action.payload] };
 
     case "ADD_TX":
-      return { ...state, transactions: [action.payload, ...state.transactions] };
+      return { ...state, transactions: [...repairScheduledTransactions([action.payload]), ...state.transactions] };
     case "UPD_TX":
-      return { ...state, transactions: state.transactions.map(t => t.id === action.payload.id ? action.payload : t) };
+      return { ...state, transactions: state.transactions.map(t => t.id === action.payload.id
+        ? updateScheduledTransaction(t, action.payload, new Date().toISOString()) : t) };
+    case "PAY_TX":
+      return { ...state, transactions: state.transactions.map(t => t.id === action.payload.transactionId
+        ? payScheduledTransaction(t, action.payload.payment, action.payload.partial) : t) };
+    case "REVERSE_TX_PAYMENT":
+      return { ...state, transactions: state.transactions.map(t => t.id === action.payload.transactionId
+        ? reverseScheduledPayment(t, action.payload.paymentId, action.payload.reversedAt) : t) };
     case "DEL_TX":
       return { ...state, transactions: state.transactions.filter(t => t.id !== action.payload) };
 

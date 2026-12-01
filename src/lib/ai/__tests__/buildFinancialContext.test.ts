@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildFinancialContext } from "../buildFinancialContext";
 
 describe("buildFinancialContext", () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-06-20T15:00:00Z")); });
+  afterEach(() => vi.useRealTimers());
   it("calcula despesas via competência e receitas via pagamento no mês", () => {
     const ctx = buildFinancialContext({
       accounts: [

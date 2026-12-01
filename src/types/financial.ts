@@ -79,6 +79,20 @@ export interface Transaction {
   transferToAccountId?: string;   // para type=transfer
   notes?: string;
   createdAt: string;
+  /** Classificação persistente: quitar uma obrigação não é um novo gasto variável. */
+  isScheduled?: boolean;
+  scheduledAmount?: number;
+  scheduledDueDate?: string;
+  /** Eventos de liquidação; estornos preservam o evento com reversedAt. */
+  payments?: TransactionPayment[];
+}
+
+export interface TransactionPayment {
+  id: string;
+  amount: number;
+  paymentDate: string;
+  accountId: string;
+  reversedAt?: string;
 }
 
 // ─── CARTÃO DE CRÉDITO ────────────────────────────────────────────────────────

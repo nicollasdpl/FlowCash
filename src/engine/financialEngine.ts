@@ -9,6 +9,7 @@ import type {
   AccountBalance, NetWorthSnapshot, CashFlowEntry, MonthlyProjection, CardLimitSummary,
 } from "@/types/financial";
 import { SEED_INVOICE_PAYMENT_CATEGORY_ID } from "@/types/financial";
+import { transactionEvents } from "./scheduledTransactions";
 
 const INVOICE_DUE_MONTHS_SHORT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
@@ -36,7 +37,8 @@ export function toYYYYMM(d: string): string {
 }
 
 export function today(): string {
-  return new Date().toISOString().split("T")[0];
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export function addMonths(yyyymm: string, n: number): string {
@@ -94,6 +96,7 @@ export function fmtShort(v: number): string {
 // NÃO inclui pendentes, NÃO inclui cartão de crédito.
 // Pagamento de fatura é uma despesa tipo "expense" com origin="invoice".
 export function getCurrentBalance(account: Account, transactions: Transaction[]): number {
+  transactions = transactionEvents(transactions);
   // Saldo atual = somente o que JÁ aconteceu (paid + paymentDate <= hoje).
   // Lançamentos paid com paymentDate futuro (agendados pagos) impactam só
   // a projeção, não o saldo atual.
@@ -137,6 +140,7 @@ export function getProjectedBalance(
   installments: CardInstallment[] = [],
   purchases: CardPurchase[] = [],
 ): number {
+  transactions = transactionEvents(transactions);
   let balance = getCurrentBalance(account, transactions);
 
   // Paid com paymentDate futuro (entre hoje+1 e upToDate) saiu de getCurrentBalance
@@ -170,7 +174,7 @@ export function getProjectedBalance(
   const pending = transactions.filter(
     t =>
       t.accountId === account.id &&
-      t.status === "pending" &&
+      t.status !== "paid" &&
       t.paymentDate <= upToDate,
   );
 
@@ -184,7 +188,7 @@ export function getProjectedBalance(
     t =>
       t.type === "transfer" &&
       t.transferToAccountId === account.id &&
-      t.status === "pending" &&
+      t.status !== "paid" &&
       t.paymentDate <= upToDate,
   );
   for (const t of pendingTransfersIn) balance += t.amount;
@@ -306,25 +310,29 @@ export function getCashFlow(
   fromDate: string,
   toDate: string,
 ): CashFlowEntry[] {
+  transactions = transactionEvents(transactions);
   const relevant = transactions.filter(
     t =>
-      t.accountId === account.id &&
-      t.paymentDate >= fromDate &&
+      (t.accountId === account.id || (t.type === "transfer" && t.transferToAccountId === account.id)) &&
+      (t.paymentDate >= fromDate || t.status !== "paid") &&
       t.paymentDate <= toDate,
-  ).sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
+  ).map(t => t.paymentDate < fromDate ? { ...t, paymentDate: fromDate } : t)
+    .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
 
   let running = getCurrentBalance(account, transactions);
   // Ajusta para não contar transações após fromDate que já estão pagas
   // (elas já estão no getCurrentBalance)
   const alreadyPaid = transactions.filter(
     t =>
-      t.accountId === account.id &&
+      (t.accountId === account.id || (t.type === "transfer" && t.transferToAccountId === account.id)) &&
       t.status === "paid" &&
+      t.paymentDate <= today() &&
       t.paymentDate >= fromDate,
   );
   for (const t of alreadyPaid) {
     if (t.type === "income") running -= t.amount;
     else if (t.type === "expense") running += t.amount;
+    else if (t.type === "transfer") running += (t.accountId === account.id ? t.amount : 0) - (t.transferToAccountId === account.id ? t.amount : 0);
   }
 
   const entries: CashFlowEntry[] = [];
@@ -341,16 +349,16 @@ export function getCashFlow(
   for (const t of relevant) {
     if (t.type === "income") running += t.amount;
     else if (t.type === "expense") running -= t.amount;
-    else if (t.type === "transfer") running -= t.amount;
+    else if (t.type === "transfer") running += (t.transferToAccountId === account.id ? t.amount : 0) - (t.accountId === account.id ? t.amount : 0);
 
     entries.push({
       date: t.paymentDate,
       description: t.description,
       amount: t.amount,
-      type: t.type === "transfer" ? "expense" : t.type,
+      type: t.type === "transfer" ? (t.transferToAccountId === account.id ? "income" : "expense") : t.type,
       status: t.status,
       runningBalance: running,
-      accountId: t.accountId,
+      accountId: account.id,
     });
   }
 
@@ -363,23 +371,25 @@ export function findFirstNegativeDate(
   transactions: Transaction[],
   daysAhead = 90,
 ): string | null {
+  transactions = transactionEvents(transactions);
   const start = today();
   const t0 = new Date();
   let running = getCurrentBalance(account, transactions);
 
   const pending = transactions
-    .filter(t => t.accountId === account.id && t.status === "pending")
+    .filter(t => (t.accountId === account.id || (t.type === "transfer" && t.transferToAccountId === account.id)) &&
+      (t.status !== "paid" || t.paymentDate > start))
     .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate));
 
   for (const t of pending) {
     const diff = (parseDate(t.paymentDate).getTime() - t0.getTime()) / 86400000;
     if (diff > daysAhead) break;
-    if (t.paymentDate < start) continue;
 
     if (t.type === "income") running += t.amount;
     else if (t.type === "expense") running -= t.amount;
+    else if (t.type === "transfer") running += (t.transferToAccountId === account.id ? t.amount : 0) - (t.accountId === account.id ? t.amount : 0);
 
-    if (running < 0) return t.paymentDate;
+    if (running < 0) return t.paymentDate < start ? start : t.paymentDate;
   }
   return null;
 }
@@ -392,21 +402,24 @@ export function getMonthlyProjections(
   months = 6,
   installments: CardInstallment[] = [],
   purchases: CardPurchase[] = [],
+  cards: CreditCard[] = [],
 ): MonthlyProjection[] {
   const results: MonthlyProjection[] = [];
   const cm = currentMonth();
-
-  let runningBalance = accounts
-    .filter(a => a.active)
-    .reduce((s, a) => s + getCurrentBalance(a, transactions), 0);
+  const tdy = today();
+  const activeAccounts = accounts.filter(a => a.active);
+  const accountIds = new Set(activeAccounts.map(a => a.id));
+  const futureEvents = transactionEvents(transactions).filter(t =>
+    accountIds.has(t.accountId) && (t.status !== "paid" || t.paymentDate > tdy),
+  );
+  let fallbackCardExpense = 0;
 
   for (let i = 0; i < months; i++) {
     const month = addMonths(cm, i);
-    const monthStart = `${month}-01`;
-    const monthEnd = `${month}-31`;
+    const monthEnd = endOfMonth(month);
 
-    const monthTxs = transactions.filter(
-      t => t.paymentDate >= monthStart && t.paymentDate <= monthEnd,
+    const monthTxs = futureEvents.filter(
+      t => (i === 0 || t.paymentDate > endOfMonth(addMonths(month, -1))) && t.paymentDate <= monthEnd,
     );
 
     const income = monthTxs
@@ -417,10 +430,21 @@ export function getMonthlyProjections(
       .filter(t => t.type === "expense")
       .reduce((s, t) => s + t.amount, 0);
 
-    const cardExpense = getCardCommittedByMonth(installments, month, purchases);
+    const cardExpense = cards.length === 0
+      ? getCardCommittedByMonth(installments, month, purchases)
+      : activeAccounts.reduce((sum, account) => {
+        const withCards = getProjectedBalance(account, transactions, monthEnd, cards, installments, purchases);
+        const withoutCards = getProjectedBalance(account, transactions, monthEnd);
+        const previousEnd = endOfMonth(addMonths(month, -1));
+        const previousCommitted = i === 0 ? 0 :
+          getProjectedBalance(account, transactions, previousEnd) -
+          getProjectedBalance(account, transactions, previousEnd, cards, installments, purchases);
+        return sum + withoutCards - withCards - previousCommitted;
+      }, 0);
     const expense = txExpense + cardExpense;
-
-    runningBalance += income - expense;
+    if (cards.length === 0) fallbackCardExpense += cardExpense;
+    const runningBalance = activeAccounts.reduce((sum, account) => sum +
+      getProjectedBalance(account, transactions, monthEnd, cards, installments, purchases), 0) - fallbackCardExpense;
 
     results.push({
       month,
@@ -474,17 +498,18 @@ export function getCardLimitSummary(
 // ─── RESUMO DAS CONTAS A PAGAR DESTA SEMANA ──────────────────────────────────
 export function getDueThisWeek(transactions: Transaction[]): Transaction[] {
   const t = new Date();
-  const from = t.toISOString().split("T")[0];
-  const to = new Date(t.getTime() + 7 * 86400000).toISOString().split("T")[0];
-  return transactions.filter(
-    tx => tx.type === "expense" && tx.status === "pending" && tx.paymentDate >= from && tx.paymentDate <= to,
+  const from = today();
+  t.setDate(t.getDate() + 7);
+  const to = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  return transactionEvents(transactions).filter(
+    tx => tx.type === "expense" && tx.status !== "paid" && tx.paymentDate >= from && tx.paymentDate <= to,
   );
 }
 
 // ─── TRANSAÇÕES VENCIDAS ─────────────────────────────────────────────────────
 export function getOverdueTransactions(transactions: Transaction[]): Transaction[] {
   const td = today();
-  return transactions.filter(
+  return transactionEvents(transactions).filter(
     t => t.status !== "paid" && t.paymentDate < td,
   );
 }

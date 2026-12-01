@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useApp } from "@/context/AppContext";
 import { currentMonth, addMonths, fmt, today, getProjectedBalance, isBalanceNegative, isBalancePositive, projectionHorizon } from "@/engine/financialEngine";
 import { getSpentByCategory } from "@/engine/budgetEngine";
+import { remainingScheduledAmount } from "@/engine/scheduledTransactions";
 import { Search, TrendingUp, Package, RefreshCw, Pencil, Trash2, SlidersHorizontal, X, ArrowLeftRight } from "lucide-react";
 import CategoryIcon from "@/components/CategoryIcon";
 import type { Transaction, TransactionType } from "@/types/financial";
@@ -236,7 +237,7 @@ export default function Transacoes() {
     let net = 0;
     for (const t of txs) {
       if (t.type === "income") net += t.amount;
-      else if (t.type === "expense") net -= t.amount;
+      else if (t.type === "expense") net -= t.status === "paid" ? t.amount : remainingScheduledAmount(t);
     }
     return net;
   }
@@ -591,7 +592,7 @@ export default function Transacoes() {
                                 fontSize: "14px", fontWeight: 700, whiteSpace: "nowrap",
                                 color: tx.type === "income" ? "var(--green)" : tx.type === "transfer" ? "var(--blue)" : "var(--text-1)",
                               }}>
-                                {tx.type === "income" ? "+" : tx.type === "transfer" ? "" : "−"}R$ {fmt(tx.amount)}
+                                {tx.type === "income" ? "+" : tx.type === "transfer" ? "" : "−"}R$ {fmt(tx.status === "paid" ? tx.amount : remainingScheduledAmount(tx))}
                               </p>
                               <span className="badge" style={{ color: sStyle.color, background: sStyle.bg, border: `1px solid ${sStyle.border}` }}>
                                 {getStatusLabel(tx.type, tx.status)}

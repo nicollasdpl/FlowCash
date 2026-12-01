@@ -109,6 +109,7 @@ export function buildAnalysisWorkbook(input: AnalysisExportInput): XLSX.WorkBook
     6,
     input.installments,
     input.purchases,
+    input.cards,
   );
 
   const resumoRows: Record<string, unknown>[] = [

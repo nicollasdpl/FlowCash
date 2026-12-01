@@ -50,6 +50,8 @@ Rotas de UI: `/` dashboard, `/transacoes`, `/contas`, `/cartoes`, `/orcamentos`,
 - `competenceDate`: quando a obrigação existe.
 - `paymentDate`: quando o dinheiro entra/sai.
 - Status `paid` com `paymentDate` **futura** não entra no saldo real; entra no projetado.
+- Contas programadas têm `isScheduled`, `scheduledAmount` e `scheduledDueDate`; não são gasto variável, mesmo avulsas. A migração conservadora está em `src/engine/scheduledTransactions.ts`.
+- `Transaction.payments` guarda baixas parciais e estornos (`reversedAt`). Para caixa/projeção, use `transactionEvents`: eventos ativos pagos + apenas o restante pendente. Para competência, a obrigação continua contando uma vez pelo `amount` total. Nunca somar o total da obrigação novamente às suas baixas.
 - Datas de calendário: `YYYY-MM-DD` local. Evite `toISOString().split("T")[0]` para “hoje/fim do mês” (UTC quebra no Brasil). Use `currentMonth()`, `today()`, `endOfMonth()`.
 
 ### Conta vs cartão

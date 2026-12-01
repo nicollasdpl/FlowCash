@@ -2,7 +2,7 @@
 import { useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useApp } from "@/context/AppContext";
+import { useApp, newId } from "@/context/AppContext";
 import type { Transaction } from "@/context/AppContext";
 import {
   getCurrentBalance, getProjectedBalance,
@@ -12,6 +12,7 @@ import {
 import { computeInvoice } from "@/engine/invoiceEngine";
 import { getInvoiceOwnershipForMonth } from "@/engine/invoiceOwnership";
 import { getSpentByCategory } from "@/engine/budgetEngine";
+import { remainingScheduledAmount } from "@/engine/scheduledTransactions";
 import {
   AlertTriangle, CreditCard, Wallet, TrendingUp, Package, RefreshCw,
   ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus,
@@ -222,7 +223,7 @@ export default function Dashboard() {
 
   const expensePending = useMemo(() => pendingTxs.filter(t => t.type === "expense"), [pendingTxs]);
   const incomePending  = useMemo(() => pendingTxs.filter(t => t.type === "income"), [pendingTxs]);
-  const totalExpensePending = useMemo(() => expensePending.reduce((s, t) => s + t.amount, 0), [expensePending]);
+  const totalExpensePending = useMemo(() => expensePending.reduce((s, t) => s + remainingScheduledAmount(t), 0), [expensePending]);
   const totalIncomePending  = useMemo(() => incomePending.reduce((s, t) => s + t.amount, 0), [incomePending]);
 
   // Exibição por cartão — EXATAMENTE UMA fatura por cartão (sem duplicata, sem sumir):
@@ -290,7 +291,13 @@ export default function Dashboard() {
   );
 
   function payNow(tx: Transaction) {
-    dispatch({ type: "UPD_TX", payload: { ...tx, status: "paid", paymentDate: todayStr } });
+    if (tx.type === "expense") {
+      dispatch({ type: "PAY_TX", payload: { transactionId: tx.id, payment: {
+        id: newId(), amount: remainingScheduledAmount(tx), paymentDate: todayStr, accountId: tx.accountId,
+      } } });
+    } else {
+      dispatch({ type: "UPD_TX", payload: { ...tx, status: "paid", paymentDate: todayStr } });
+    }
   }
 
   const name = (state.userName?.trim() || "").split(" ")[0];
@@ -341,7 +348,7 @@ export default function Dashboard() {
             fontSize: "13px", fontWeight: 700,
             color: accentColor ?? "var(--text-1)",
           }}>
-            R$ {fmt(tx.amount)}
+            R$ {fmt(remainingScheduledAmount(tx))}
           </p>
           <button
             onClick={() => payNow(tx)}
@@ -589,7 +596,7 @@ export default function Dashboard() {
 
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px", flexShrink: 0 }}>
                     <p className="mono" style={{ fontSize: "13px", fontWeight: 700, color: accent }}>
-                      R$ {fmt(tx.amount)}
+                      R$ {fmt(remainingScheduledAmount(tx))}
                     </p>
                     <button
                       onClick={() => payNow(tx)}

@@ -1,11 +1,13 @@
 "use client";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useApp, newId } from "@/context/AppContext";
 import type { Transaction } from "@/context/AppContext";
 import type { RecurringFrequency } from "@/types/financial";
 import { today } from "@/engine/financialEngine";
+import { activePayments, isScheduledExpense, remainingScheduledAmount } from "@/engine/scheduledTransactions";
+import { parsePtBrAmount } from "@/lib/invoiceImport/csvShared";
 import { iconLabel } from "@/components/CategoryIcon";
 import { RefreshCw } from "lucide-react";
 
@@ -49,7 +51,9 @@ export default function TransactionFormPage({ transaction }: Props) {
 
   const [txType, setTxType]   = useState<"income" | "expense">(transaction?.type === "income" ? "income" : "expense");
   const [description, setDesc]  = useState(transaction?.description ?? "");
-  const [amount, setAmount]     = useState(transaction ? String(transaction.amount) : "");
+  const [amount, setAmount]     = useState(transaction ? String(transaction.status !== "paid" ? remainingScheduledAmount(transaction) : transaction.amount) : "");
+  const [partialPayment, setPartialPayment] = useState(false);
+  const [scheduled, setScheduled] = useState(transaction ? isScheduledExpense(transaction) : false);
   const [accountId, setAccount] = useState(transaction?.accountId ?? "");
   const [categoryId, setCategory] = useState(transaction?.categoryId ?? "");
   const [competenceDate, setCompetence] = useState(transaction?.competenceDate ?? todayStr);
@@ -61,60 +65,60 @@ export default function TransactionFormPage({ transaction }: Props) {
   const [recurringFrequency, setFrequency]      = useState<RecurringFrequency>("monthly");
   const [recurringEndDate, setRecurringEndDate] = useState("");
 
-  // Conta ativa após hidratação do Firestore (evita select visual ≠ state vazio).
-  useEffect(() => {
-    if (transaction?.accountId) return;
-    setAccount(prev => {
-      if (prev && activeAccounts.some(a => a.id === prev)) return prev;
-      return activeAccounts[0]?.id ?? "";
-    });
-  }, [activeAccounts, transaction?.accountId]);
-
-  // Categoria padrão após hidratação / troca de tipo.
-  useEffect(() => {
-    if (transaction) return;
-    const cats = txType === "income" ? incomeCategories : expenseCategories;
-    setCategory(prev => {
-      if (prev && cats.some(c => c.id === prev)) return prev;
-      return cats[0]?.id ?? "";
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [txType, state.categories]);
-
   const currentCategories = txType === "income" ? incomeCategories : expenseCategories;
+  const resolvedCategoryId = currentCategories.some(category => category.id === categoryId) ? categoryId : currentCategories[0]?.id ?? "";
+  const resolvedAccountId = activeAccounts.some(account => account.id === accountId) ? accountId : activeAccounts[0]?.id ?? "";
 
   function handleSave() {
     if (!description.trim()) return setError("Informe a descrição.");
-    const amt = parseFloat(amount.replace(",", "."));
-    if (!amount || isNaN(amt) || amt <= 0) return setError("Informe um valor válido.");
-    const resolvedAccountId =
-      accountId && activeAccounts.some(a => a.id === accountId)
-        ? accountId
-        : activeAccounts[0]?.id ?? "";
+    const amt = parsePtBrAmount(amount);
+    if (amt === null || amt <= 0) return setError("Informe um valor válido.");
     if (!resolvedAccountId) return setError("Selecione uma conta.");
     if (resolvedAccountId !== accountId) setAccount(resolvedAccountId);
     setError("");
 
     const baseId = transaction?.id ?? newId();
     const now = new Date().toISOString();
-    const recurring = !isEdit && isRecurring;
+    const recurring = isEdit ? transaction!.isRecurring : isRecurring;
 
     const baseTx: Transaction = {
+      ...transaction,
       id: baseId,
       accountId: resolvedAccountId,
       type: txType,
       amount: amt,
       description: description.trim(),
-      categoryId,
+      categoryId: resolvedCategoryId,
       competenceDate,
       paymentDate,
       status,
       isRecurring: recurring,
       recurringRuleId: transaction?.recurringRuleId,
-      origin: "manual",
+      origin: transaction?.origin ?? "manual",
       notes: notes.trim() || undefined,
       createdAt: transaction?.createdAt ?? now,
+      isScheduled: txType === "expense" && (scheduled || recurring || status !== "paid" || paymentDate > todayStr),
     };
+
+    if (transaction && txType === "expense" && transaction.status !== "paid" && status === "paid") {
+      if (partialPayment && amt >= remainingScheduledAmount(transaction)) {
+        return setError("O pagamento parcial deve ser menor que o saldo pendente.");
+      }
+      // Editar dados e pagar são eventos distintos; o reducer guarda a previsão original.
+      dispatch({ type: "UPD_TX", payload: { ...baseTx, amount: transaction.amount, status: transaction.status, paymentDate: transaction.paymentDate } });
+      dispatch({ type: "PAY_TX", payload: {
+        transactionId: transaction.id,
+        payment: { id: newId(), amount: amt, paymentDate, accountId: resolvedAccountId },
+        partial: partialPayment,
+      } });
+      router.back();
+      return;
+    }
+
+    if (transaction?.payments && transaction.status !== "paid") {
+      // O campo mostra o restante; o total da obrigação inclui as baixas anteriores.
+      baseTx.amount = amt + activePayments(transaction).reduce((sum, payment) => sum + payment.amount, 0);
+    }
 
     if (isEdit || !isRecurring) {
       dispatch({ type: isEdit ? "UPD_TX" : "ADD_TX", payload: baseTx });
@@ -242,7 +246,7 @@ export default function TransactionFormPage({ transaction }: Props) {
         {/* Categoria */}
         <div className="form-group">
           <label className="form-label">Categoria</label>
-          <select className="form-input" value={categoryId} onChange={e => setCategory(e.target.value)}>
+          <select className="form-input" value={resolvedCategoryId} onChange={e => setCategory(e.target.value)}>
             {currentCategories.length === 0 && (
               <option value="">Nenhuma categoria</option>
             )}
@@ -260,7 +264,7 @@ export default function TransactionFormPage({ transaction }: Props) {
               Nenhuma conta. <Link href="/contas" style={{ color: "var(--accent)" }}>Criar conta</Link>
             </p>
           ) : (
-            <select className="form-input" value={accountId} onChange={e => setAccount(e.target.value)}>
+            <select className="form-input" value={resolvedAccountId} onChange={e => setAccount(e.target.value)}>
               {activeAccounts.map(a => (
                 <option key={a.id} value={a.id}>{a.icon} {a.name}</option>
               ))}
@@ -300,7 +304,44 @@ export default function TransactionFormPage({ transaction }: Props) {
           </div>
         </div>
 
+        {transaction && txType === "expense" && transaction.status !== "paid" && status === "paid" && (
+          <div className="form-group">
+            <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}>
+              <input type="checkbox" checked={partialPayment} onChange={event => setPartialPayment(event.target.checked)} />
+              Pagamento parcial — manter o restante a pagar
+            </label>
+          </div>
+        )}
+        {transaction && isScheduledExpense(transaction) && (
+          <p style={{ color: "var(--text-3)", fontSize: 12, marginBottom: 12 }}>
+            Conta programada: o pagamento não consome o orçamento variável.
+          </p>
+        )}
+        {transaction?.payments && transaction.payments.length > 0 && (
+          <div className="form-group">
+            <span className="form-label">Histórico de pagamentos</span>
+            {transaction.payments.map(payment => (
+              <p key={payment.id} style={{ fontSize: 13, color: "var(--text-2)", marginTop: 6 }}>
+                {payment.paymentDate.split("-").reverse().join("/")} · {payment.amount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                {payment.reversedAt ? " · Estornado" : " · Pago"}
+                {!payment.reversedAt && <button type="button" className="chip-btn" style={{ marginLeft: 8 }} onClick={() => {
+                  dispatch({ type: "REVERSE_TX_PAYMENT", payload: { transactionId: transaction.id, paymentId: payment.id, reversedAt: new Date().toISOString() } });
+                  router.back();
+                }}>Estornar</button>}
+              </p>
+            ))}
+          </div>
+        )}
+
         {/* Recorrência */}
+        {txType === "expense" && status === "paid" && !transaction?.payments && !isRecurring && (
+          <div className="form-group">
+            <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}>
+              <input type="checkbox" checked={scheduled} onChange={event => setScheduled(event.target.checked)} />
+              Conta programada (já prevista)
+            </label>
+          </div>
+        )}
         {!isEdit && (
           <div className="form-group">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: "44px" }}>
