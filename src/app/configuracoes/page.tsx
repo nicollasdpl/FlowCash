@@ -6,6 +6,7 @@ import { useApp } from "@/context/AppContext";
 import CategoryIcon from "@/components/CategoryIcon";
 import { Landmark, BarChart2, TrendingUp, ArrowUpDown, CreditCard, Target, RefreshCw } from "lucide-react";
 import NotificationSettingsCard from "@/components/NotificationSettingsCard";
+import AssistantIntegrationCard from "@/components/AssistantIntegrationCard";
 import { exportAnalysisExcel } from "@/lib/export/buildAnalysisWorkbook";
 
 export default function Configuracoes() {
@@ -194,6 +195,8 @@ export default function Configuracoes() {
       </div>
 
       <NotificationSettingsCard />
+
+      <AssistantIntegrationCard />
 
       {/* Início */}
       <div className="soft-card" style={{ overflow: "hidden", marginBottom: "14px" }}>

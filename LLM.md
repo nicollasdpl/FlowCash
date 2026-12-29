@@ -39,6 +39,9 @@ Next.js desta versão **não** é o da sua memória de treino. Consulte `node_mo
 | `src/app/api/ai-categorize/route.ts` | Categoria no import |
 | `src/app/api/ai-match/route.ts` | Emparelha sobras do import (valor+nome; sem chute) |
 | `src/app/api/ai-budget/route.ts` | Sugestão de orçamento |
+| `src/app/api/assistant/*` | API do assistente externo (token pessoal) |
+| `src/lib/assistant/core.ts` | Validação pura + aplicação da API do assistente no estado |
+| `src/lib/assistant/server.ts` | Token (hash) + transação Firestore da API do assistente |
 | `src/components/AccountScopePicker.tsx` | Filtro de conta no dashboard |
 
 Rotas de UI: `/` dashboard, `/transacoes`, `/contas`, `/cartoes`, `/orcamentos`, `/metas`, `/relatorios`, `/assistente`, `/configuracoes`.
@@ -110,6 +113,18 @@ Nunca apagar/recriar parcelas pagas como não pagas. Parse de valor pt-BR: `"1.2
 - Gastos no cartão aberto viram `card_purchase`, não transação na conta.
 - Não lançar transação automaticamente sem confirmação do usuário.
 - Rate limit e modelo flash-lite existem para caber no free tier; não trocar para modelo pesado sem motivo.
+
+## API do assistente externo
+
+Token pessoal gerado em **Configurações → Assistente (API)** (`AssistantIntegrationCard`), com escopos `read` e/ou `write`. Um token ativo por usuário; gerar outro revoga o anterior. O texto puro aparece uma única vez — no Firestore fica só `assistantTokens/{sha256(token)}` → `{ uid, scopes, createdAt, lastUsedAt }`, acessado apenas via Admin SDK (`FIREBASE_SERVICE_ACCOUNT_JSON` na Vercel, a mesma env do copiloto/push).
+
+- `GET/POST/DELETE /api/assistant/token` — gerencia o token; exige Firebase ID token da sessão do app (o token do assistente **não** serve aqui).
+- `GET /api/assistant/context` (`read`) — contas com saldo real/projetado (engine, dia civil `America/Sao_Paulo`), cartões com limite/fatura atual, categorias, orçamentos e metas.
+- `GET /api/assistant/transactions?from&to&dateField&accountId&categoryId&type&status&search&limit` (`read`).
+- `POST /api/assistant/transactions` (`write`) — cria 1–50 transações (`income`/`expense`/`transfer`). `idempotencyKey` obrigatória por item: repetir a chave devolve o lançamento existente em `duplicates`, sem duplicar. Categoria de sistema não é lançável (pagamento de fatura tem fluxo próprio); transferência usa `system_internal_transfer` automaticamente. Lançamentos ganham `source: "assistant"` + `externalId` + `origin: "import"`.
+- `GET/POST /api/assistant/card-purchases` (`read`/`write`) — compra no cartão com parcelas geradas pela `invoiceEngine` (assinatura pré-gera 12 meses, igual ao app). Compra no cartão **não** reduz saldo.
+
+Escrita é transação de leitura-modificação-escrita sobre `users/{uid}/app/state`, preservando os demais campos e atualizando `updatedAt` — o listener do app recebe a mudança como qualquer sync. Limitação conhecida da arquitetura de documento único: se o app tiver uma alteração local pendente no exato momento da chamada, o `persistState` do cliente pode sobrescrever; na prática, lançar com o app fechado/parado é o fluxo seguro.
 
 ## Persistência
 

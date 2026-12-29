@@ -95,12 +95,17 @@ export function fmtShort(v: number): string {
 // Regra: SUM(paid incomes) - SUM(paid expenses) + initialBalance
 // NÃO inclui pendentes, NÃO inclui cartão de crédito.
 // Pagamento de fatura é uma despesa tipo "expense" com origin="invoice".
-export function getCurrentBalance(account: Account, transactions: Transaction[]): number {
+export function getCurrentBalance(
+  account: Account,
+  transactions: Transaction[],
+  referenceDate: string = today(),
+): number {
   transactions = transactionEvents(transactions);
   // Saldo atual = somente o que JÁ aconteceu (paid + paymentDate <= hoje).
   // Lançamentos paid com paymentDate futuro (agendados pagos) impactam só
   // a projeção, não o saldo atual.
-  const tdy  = today();
+  // referenceDate permite ao servidor (UTC) usar o dia civil de America/Sao_Paulo.
+  const tdy  = referenceDate;
   const paid = transactions.filter(
     t => t.accountId === account.id &&
       t.status === "paid" &&
@@ -139,13 +144,14 @@ export function getProjectedBalance(
   cards: CreditCard[] = [],
   installments: CardInstallment[] = [],
   purchases: CardPurchase[] = [],
+  referenceDate: string = today(),
 ): number {
   transactions = transactionEvents(transactions);
-  let balance = getCurrentBalance(account, transactions);
+  let balance = getCurrentBalance(account, transactions, referenceDate);
 
   // Paid com paymentDate futuro (entre hoje+1 e upToDate) saiu de getCurrentBalance
   // mas ainda precisa entrar no projetado — caso de agendamento já liquidado.
-  const tdy = today();
+  const tdy = referenceDate;
   const futurePaid = transactions.filter(
     t =>
       t.accountId === account.id &&
@@ -468,9 +474,10 @@ export function getCardLimitSummary(
   card: CreditCard,
   installments: CardInstallment[],
   purchases: CardPurchase[] = [],
+  referenceMonth: string = currentMonth(),
 ): CardLimitSummary {
   const cardInstallments = installments.filter(i => i.cardId === card.id);
-  const cm = currentMonth();
+  const cm = referenceMonth;
   const subscriptionPurchaseIds = new Set(
     purchases.filter(p => p.isSubscription).map(p => p.id)
   );

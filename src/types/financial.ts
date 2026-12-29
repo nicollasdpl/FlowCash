@@ -85,6 +85,10 @@ export interface Transaction {
   scheduledDueDate?: string;
   /** Eventos de liquidação; estornos preservam o evento com reversedAt. */
   payments?: TransactionPayment[];
+  /** Origem externa auditável (ex.: lançamento criado pela API do assistente). */
+  source?: "assistant";
+  /** Chave de idempotência externa; repetir a mesma chave não duplica o lançamento. */
+  externalId?: string;
 }
 
 export interface TransactionPayment {
@@ -127,6 +131,10 @@ export interface CardPurchase {
   isSubscription?: boolean;       // true = cobrança mensal recorrente
   responsiblePerson?: string;      // ausente = minha compra; nome = compra integral de outra pessoa
   createdAt: string;
+  /** Origem externa auditável (ex.: compra criada pela API do assistente). */
+  source?: "assistant";
+  /** Chave de idempotência externa; repetir a mesma chave não duplica a compra. */
+  externalId?: string;
 }
 
 // ─── PARCELA GERADA ──────────────────────────────────────────────────────────
