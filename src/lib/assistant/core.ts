@@ -452,6 +452,50 @@ export function buildAssistantCardPurchases(
   return { created, duplicates };
 }
 
+export function updateAssistantCardPurchase(
+  state: AssistantState,
+  input: unknown,
+): CardPurchase {
+  const item = asRecord(input, "body");
+  const id = requiredString(item, "id", 128);
+  const existing = state.purchases.find(purchase => purchase.id === id);
+  if (!existing) {
+    throw new AssistantApiError(404, "NOT_FOUND", `Compra não encontrada: ${id}.`);
+  }
+
+  const updated: CardPurchase = { ...existing };
+  let changed = false;
+
+  if (item.description !== undefined) {
+    updated.description = requiredString(item, "description", 160);
+    changed = true;
+  }
+  if (item.categoryId !== undefined) {
+    const categoryId = requiredString(item, "categoryId", 128);
+    const category = state.categories.find(c => c.id === categoryId);
+    if (!category) badRequest(`Categoria não encontrada: ${categoryId}. Consulte /api/assistant/context.`);
+    if (category.isSystem || category.type !== "expense") {
+      badRequest("Compra no cartão exige uma categoria de despesa que não seja de sistema.");
+    }
+    updated.categoryId = categoryId;
+    changed = true;
+  }
+  if (item.responsiblePerson !== undefined) {
+    const responsiblePerson = optionalString(item, "responsiblePerson", 80);
+    if (responsiblePerson) {
+      updated.responsiblePerson = responsiblePerson;
+    } else {
+      delete updated.responsiblePerson;
+    }
+    changed = true;
+  }
+
+  if (!changed) {
+    badRequest("Envie ao menos um campo para atualizar: description, categoryId ou responsiblePerson.");
+  }
+  return updated;
+}
+
 // ─── LISTAGEM DE TRANSAÇÕES ──────────────────────────────────────────────────
 
 export interface TransactionQuery {

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import {
   buildAssistantCardPurchases,
   todayInSaoPaulo,
+  updateAssistantCardPurchase,
 } from "@/lib/assistant/core";
 import {
   assistantErrorResponse,
@@ -69,6 +70,27 @@ export async function POST(req: NextRequest) {
       },
       result.created.length > 0 ? 201 : 200,
     );
+  } catch (error) {
+    return assistantErrorResponse(error);
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const { uid } = await requireAssistantToken(req, "write");
+    const body = await readJsonBody(req);
+    const result = await mutateAssistantState(uid, state => {
+      const updated = updateAssistantCardPurchase(state, body);
+      return {
+        patch: {
+          purchases: state.purchases.map(purchase =>
+            purchase.id === updated.id ? updated : purchase,
+          ),
+        },
+        result: updated,
+      };
+    });
+    return assistantJson({ ok: true, purchase: result });
   } catch (error) {
     return assistantErrorResponse(error);
   }
