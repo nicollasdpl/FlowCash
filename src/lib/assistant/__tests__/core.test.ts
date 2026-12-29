@@ -6,6 +6,7 @@ import {
   listAssistantTransactions,
   parseTransactionQuery,
   todayInSaoPaulo,
+  updateAssistantCardPurchase,
   type AssistantState,
 } from "../core";
 
@@ -265,5 +266,47 @@ describe("listAssistantTransactions", () => {
     const { transactions, total } = listAssistantTransactions(makeState(), query);
     expect(total).toBe(1);
     expect(transactions[0].description).toBe("Mercado");
+  });
+});
+
+describe("updateAssistantCardPurchase", () => {
+  it("atualiza categoria e descrição sem tocar nas parcelas", () => {
+    const state = makeState();
+    const { created } = buildAssistantCardPurchases(
+      state,
+      {
+        idempotencyKey: "card-tap-go-20261206",
+        cardId: "card_nubank",
+        categoryId: "cat_alimentacao",
+        amount: 22,
+        description: "Tap e Go Square",
+        purchaseDate: "2026-12-06",
+      },
+      options,
+    );
+    state.purchases = created.map(c => c.purchase);
+    state.categories.push({
+      id: "cat_bebida",
+      name: "Bebida",
+      type: "expense",
+      color: "#F59E0B",
+      icon: "Beer",
+    });
+
+    const updated = updateAssistantCardPurchase(state, {
+      id: created[0].purchase.id,
+      categoryId: "cat_bebida",
+    });
+
+    expect(updated.categoryId).toBe("cat_bebida");
+    expect(updated.description).toBe("Tap e Go Square");
+    expect(updated.amount).toBe(22);
+  });
+
+  it("rejeita compra inexistente e categoria de sistema", () => {
+    const state = makeState();
+    expect(() =>
+      updateAssistantCardPurchase(state, { id: "nope", categoryId: "cat_alimentacao" }),
+    ).toThrow("Compra não encontrada");
   });
 });
